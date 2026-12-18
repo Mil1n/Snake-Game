@@ -2,144 +2,120 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Neon Snake — Modern Arcade</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Neon Snake • Arcade</title>
+    <meta name="theme-color" content="#090c18" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="192.png" />
     <link rel="stylesheet" href="styles.css" />
   </head>
-  <body data-theme="mint">
-    <div class="bg-grid" aria-hidden="true"></div>
-    <main class="app">
-      <header class="hud glass" aria-label="Статистика игры">
-        <div class="hud-stat">
-          <p class="label">Счёт</p>
-          <h1 id="score">0</h1>
+  <body>
+    <header>
+      <h1><img src="192.png" alt="" />NEON <em>SNAKE</em></h1>
+      <span id="rank"></span><button id="sound" aria-label="Звук"></button>
+    </header>
+    <main>
+      <section>
+        <div class="hud">
+          <div>Счёт<b id="score"></b></div>
+          <div>Рекорд<b id="best"></b></div>
+          <div>Время<b id="clock"></b></div>
+          <div id="status"></div>
         </div>
-        <div class="hud-stat">
-          <p class="label">Рекорд</p>
-          <h2 id="best">0</h2>
-        </div>
-        <div class="hud-stat">
-          <p class="label">Уровень</p>
-          <h2 id="level">1</h2>
-        </div>
-        <div class="hud-actions">
-          <button id="soundBtn" class="btn icon" type="button" aria-pressed="false">🔊</button>
-          <button id="pauseBtn" class="btn" type="button">Пауза</button>
-        </div>
-      </header>
-
-      <section class="stage glass">
-        <canvas id="game" width="560" height="560" aria-label="Игровое поле Snake"></canvas>
-        <div id="overlay" class="overlay">
-          <div class="overlay-card">
-            <p class="eyebrow">Modern Arcade Edition</p>
-            <h2>Neon Snake</h2>
-            <p id="overlayText">Ешь импульсы, собирай бонусы и избегай стен, препятствий и хвоста.</p>
-
-            <div class="settings" aria-label="Настройки игры">
-              <label>
-                Режим
-                <select id="modeSelect">
-                  <option value="arcade" selected>Arcade</option>
-                  <option value="classic">Classic</option>
-                  <option value="zen">Zen</option>
-                  <option value="challenge">Challenge</option>
-                  <option value="time">Time Attack</option>
-                </select>
-              </label>
-              <label>
-                Сложность
-                <select id="difficultySelect">
-                  <option value="easy">Easy</option>
-                  <option value="normal" selected>Normal</option>
-                  <option value="hard">Hard</option>
-                  <option value="insane">Insane</option>
-                </select>
-              </label>
-              <label>
-                Карта
-                <select id="mapSelect">
-                  <option value="dynamic" selected>Dynamic</option>
-                  <option value="cross">Cross</option>
-                  <option value="arena">Arena</option>
-                  <option value="corridors">Corridors</option>
-                </select>
-              </label>
-              <label>
-                Тема
-                <select id="themeSelect">
-                  <option value="mint" selected>Cyber Mint</option>
-                  <option value="violet">Purple Neon</option>
-                  <option value="lava">Lava</option>
-                  <option value="matrix">Matrix</option>
-                  <option value="crt">Retro CRT</option>
-                </select>
-              </label>
-              <label>
-                Скин
-                <select id="skinSelect">
-                  <option value="neon" selected>Neon</option>
-                  <option value="pixel">Pixel</option>
-                  <option value="dragon">Cyber Dragon</option>
-                  <option value="ghost">Ghost</option>
-                  <option value="rainbow">Rainbow</option>
-                </select>
-              </label>
-            </div>
-
-            <div class="legend" aria-label="Типы еды">
-              <span><i class="dot food-normal"></i>+10</span>
-              <span><i class="dot food-golden"></i>+30</span>
-              <span><i class="dot food-slow"></i>замедление</span>
-              <span><i class="dot food-shield"></i>щит</span>
-              <span><i class="dot food-poison"></i>яд</span>
-              <span><i class="dot food-teleport"></i>телепорт</span>
-              <span><i class="dot food-double"></i>x2</span>
-            </div>
-
-            <p id="mission" class="mission">Миссия дня загружается…</p>
-            <div class="overlay-actions">
-              <button id="startBtn" class="btn primary" type="button">Начать игру</button>
-              <button id="exportBtn" class="btn" type="button">Экспорт</button>
-              <button id="resetScoresBtn" class="btn" type="button">Сбросить рекорды</button>
-            </div>
-            <p class="controls">Клавиши: <kbd>WASD</kbd> / <kbd>стрелки</kbd>, <kbd>Space</kbd> старт, <kbd>P</kbd> пауза. На телефоне — свайпы или кнопки ниже.</p>
+        <div class="board">
+          <canvas
+            width="600"
+            height="600"
+            id="game"
+            aria-label="Игровая арена"
+          ></canvas>
+          <div id="overlay">
+            <small id="tag">ARCADE / 02</small
+            ><strong id="headline">Neon Snake</strong>
+            <p id="hint"></p>
+            <button id="startBtn">Начать игру　 →</button>
           </div>
         </div>
+        <div class="controls">
+          <button id="pauseBtn">Ⅱ　Пауза</button
+          ><button id="exit">Завершить</button><span>WASD　/　← ↑ ↓ →</span>
+        </div>
+        <div class="pad">
+          <button data-dir="2">←</button><button data-dir="3">↑</button
+          ><button data-dir="1">↓</button><button data-dir="0">→</button>
+        </div>
       </section>
-
-      <section class="touch-controls glass" aria-label="Сенсорное управление">
-        <button class="touch-btn" data-dir="up" type="button" aria-label="Вверх">▲</button>
-        <button class="touch-btn" data-dir="left" type="button" aria-label="Влево">◀</button>
-        <button class="touch-btn" data-dir="down" type="button" aria-label="Вниз">▼</button>
-        <button class="touch-btn" data-dir="right" type="button" aria-label="Вправо">▶</button>
-      </section>
-
-      <footer class="dashboard glass">
-        <div>
-          <p class="label">Статистика</p>
-          <p id="stats">Время: 00:00 • Длина: 3 • Съедено: 0 • Щит: нет • Комбо: x1</p>
+      <aside>
+        <nav>
+          <button data-tab="setup">Игра</button
+          ><button data-tab="shop">Стиль</button
+          ><button data-tab="stats">Профиль</button
+          ><button data-tab="net">Сеть</button>
+        </nav>
+        <div id="setup">
+          <h2>Настройка арены</h2>
+          <label>Режим<select id="mode"></select></label>
+          <label>Сложность<select id="difficulty"></select></label>
+          <label>Карта<select id="map"></select></label>
+          <button id="edit">＋　Редактор карты</button
+          ><button id="clear" hidden>Очистить</button>
+          <h3>Задания</h3>
+          <div id="missions"></div>
+          <details>
+            <summary>Импульсы и бонусы</summary>
+            <div id="legend"></div>
+          </details>
         </div>
-        <div>
-          <p class="label">За всё время</p>
-          <p id="careerStats">Партий: 0 • Время: 00:00 • Макс. длина: 3</p>
+        <div id="shop" hidden>
+          <h2>Мастерская</h2>
+          <label>Оформление<select id="theme"></select></label>
+          <div id="items"></div>
         </div>
-        <div>
-          <p class="label">Лидеры</p>
-          <ol id="leaderboard" class="leaderboard"></ol>
+        <div id="stats" hidden>
+          <h2>Карьера</h2>
+          <div id="career"></div>
+          <h3>Последние партии</h3>
+          <div id="chart"></div>
+          <h3>Личный топ</h3>
+          <div id="leaders"></div>
+          <button id="export">Скачать прогресс</button>
         </div>
-        <div>
-          <p class="label">Достижения</p>
-          <ul id="achievements" class="achievements"></ul>
+        <div id="net" hidden>
+          <h2>Игра с другом</h2>
+          <button id="host">Создать комнату</button>
+          <input
+            id="code"
+            placeholder="Код комнаты"
+            aria-label="Код комнаты"
+          /><button id="join">Войти</button>
+          <h3>Общий рейтинг</h3>
+          <label>Псевдоним<input id="name" maxlength="20" /></label>
+          <label
+            ><input type="checkbox" id="publish" /> Отправлять мой счёт и
+            имя</label
+          >
+          <button id="top">Показать топ-10</button>
+          <div id="scores"></div>
+          <h3>Облачная копия</h3>
+          <p>
+            Храни ключ в секрете. Для переноса введи его на другом устройстве.
+          </p>
+          <input
+            id="key"
+            type="password"
+            placeholder="Секретный ключ"
+            aria-label="Секретный ключ"
+          /><button id="copy">Копировать ключ</button
+          ><button id="save">Сохранить</button
+          ><button id="load">Загрузить</button>
         </div>
-        <div>
-          <p class="label">Карьера</p>
-          <p id="careerStats">Партий: 0 • Лучшая длина: 3 • Всего еды: 0</p>
-        </div>
-      </footer>
+        <p role="status" id="message"></p>
+      </aside>
     </main>
-
     <script src="game-core.js"></script>
+    <script src="engine.js"></script>
+    <script src="profile.js"></script>
+    <script src="audio.js"></script>
     <script src="script.js"></script>
   </body>
 </html>

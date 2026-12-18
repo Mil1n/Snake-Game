@@ -1,538 +1,669 @@
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-const scoreEl = document.getElementById('score');
-const bestEl = document.getElementById('best');
-const levelEl = document.getElementById('level');
-const statsEl = document.getElementById('stats');
-const careerStatsEl = document.getElementById('careerStats');
-const leaderboardEl = document.getElementById('leaderboard');
-const achievementsEl = document.getElementById('achievements');
-const overlay = document.getElementById('overlay');
-const overlayText = document.getElementById('overlayText');
-const missionEl = document.getElementById('mission');
-const startBtn = document.getElementById('startBtn');
-const pauseBtn = document.getElementById('pauseBtn');
-const soundBtn = document.getElementById('soundBtn');
-const resetScoresBtn = document.getElementById('resetScoresBtn');
-const exportBtn = document.getElementById('exportBtn');
-const difficultySelect = document.getElementById('difficultySelect');
-const mapSelect = document.getElementById('mapSelect');
-const themeSelect = document.getElementById('themeSelect');
-const modeSelect = document.getElementById('modeSelect');
-const mapSelect = document.getElementById('mapSelect');
-const skinSelect = document.getElementById('skinSelect');
-const stage = document.querySelector('.stage');
-
-const { difficulties, modes, foodTypes, mapPresets, currentLevel, formatTime, sortLeaders, missionForDate, nextCell, collides } = SnakeCore;
-const cell = 28;
-const grid = canvas.width / cell;
-const bestKey = 'neonSnakeBest';
-const leadersKey = 'neonSnakeLeaders';
-const themeKey = 'neonSnakeTheme';
-const difficultyKey = 'neonSnakeDifficulty';
-const mapKey = 'neonSnakeMap';
-const careerKey = 'neonSnakeCareerStats';
-const soundKey = 'neonSnakeMuted';
-
-const difficulties = {
-  easy: { label: 'Easy', speed: 155, minSpeed: 95, speedStep: 1, obstacleEvery: 999, maxObstacles: 0, lives: 1 },
-  normal: { label: 'Normal', speed: 130, minSpeed: 80, speedStep: 2, obstacleEvery: 4, maxObstacles: 6, lives: 1 },
-  hard: { label: 'Hard', speed: 105, minSpeed: 65, speedStep: 3, obstacleEvery: 3, maxObstacles: 10, lives: 1 },
-  insane: { label: 'Insane', speed: 82, minSpeed: 48, speedStep: 4, obstacleEvery: 2, maxObstacles: 16, lives: 0 }
+const $ = (id) => document.getElementById(id);
+const { modes, mapPresets, foodTypes, difficulties, formatTime } = SnakeCore;
+const { data: user, save } = Profile;
+const canvas = $("game"),
+  ctx = canvas.getContext("2d");
+const skins = {
+  Mint: "#53ffcf",
+  Plasma: "#ff68bd",
+  Solar: "#ffcc59",
+  Ice: "#8acaff",
 };
-
-const foodTypes = {
-  normal: { score: 10, color: '#ff8fab', glow: '#ff89d5', ttl: 0 },
-  golden: { score: 30, color: '#ffd166', glow: '#fff0a3', ttl: 6500 },
-  slow: { score: 5, color: '#7bdff2', glow: '#9bf6ff', ttl: 8000 },
-  shield: { score: 5, color: '#b8f7d4', glow: '#d8ffe8', ttl: 9000 },
-  poison: { score: -10, color: '#ef476f', glow: '#ff6b6b', ttl: 7000 },
-  teleport: { score: 15, color: '#c77dff', glow: '#e0aaff', ttl: 8500 },
-  double: { score: 20, color: '#f7ff58', glow: '#ffff99', ttl: 8500 }
-};
-
-const mapPresets = {
-  dynamic: [],
-  cross: [[9, 6], [9, 7], [9, 8], [9, 11], [9, 12], [9, 13], [6, 9], [7, 9], [8, 9], [11, 9], [12, 9], [13, 9]],
-  arena: [[4, 4], [5, 4], [14, 4], [15, 4], [4, 15], [5, 15], [14, 15], [15, 15], [4, 5], [15, 5], [4, 14], [15, 14]],
-  corridors: [[5, 3], [5, 4], [5, 5], [5, 6], [5, 13], [5, 14], [5, 15], [14, 4], [14, 5], [14, 6], [14, 7], [14, 12], [14, 13], [14, 14], [10, 9], [10, 10]]
-};
-
-let snake;
-let food;
-let obstacles;
-let particles;
-let dir;
-let nextDir;
-let score;
-let speed;
-let loop;
-let statsLoop;
-let playing = false;
-let paused = false;
-let muted = localStorage.getItem(soundKey) === 'true';
-let shield = 0;
-let eaten = 0;
-let startTime = 0;
-let elapsedBeforePause = 0;
-let achievedNewBest = false;
-let lastDeathReason = 'столкновение';
-let doubleNext = false;
-let audioContext;
-
-function readLeaders() {
-  try {
-    return JSON.parse(localStorage.getItem(leadersKey) || '[]');
-  } catch {
-    return [];
-  }
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let g,
+  running = false,
+  paused = false,
+  editing = false,
+  room = null,
+  seat = 0,
+  last = 0,
+  elapsed = 0,
+  particles = [],
+  previous = [],
+  pending = [],
+  busy = false;
+function text(id, value) {
+  if ($(id).textContent === String(value)) return;
+  $(id).textContent = value;
 }
-
-function readCareerStats() {
-  try {
-    return JSON.parse(localStorage.getItem(careerKey) || '{"games":0,"totalTime":0,"bestLength":3,"totalEaten":0}');
-  } catch {
-    return { games: 0, totalTime: 0, bestLength: 3, totalEaten: 0 };
-  }
+function message(value) {
+  text("message", value);
 }
-
-function saveCareerStats() {
-  const stats = readCareerStats();
-  stats.games += 1;
-  stats.totalTime += elapsedBeforePause;
-  stats.bestLength = Math.max(stats.bestLength, snake.length);
-  stats.totalEaten += eaten;
-  localStorage.setItem(careerKey, JSON.stringify(stats));
-  renderCareerStats();
-}
-
-function renderCareerStats() {
-  const stats = readCareerStats();
-  careerStatsEl.textContent = `Партий: ${stats.games} • Время: ${formatTime(stats.totalTime)} • Макс. длина: ${stats.bestLength} • Еды: ${stats.totalEaten}`;
-}
-
-function renderLeaderboard() {
-  leaderboardEl.innerHTML = '';
-  readLeaders().slice(0, 5).forEach((entry) => {
-    const li = document.createElement('li');
-    li.textContent = `${entry.score} • ${entry.mode} • ${entry.date}`;
-    leaderboardEl.appendChild(li);
-  });
-}
-
-function renderAchievements() {
-  const unlocked = readAchievements();
-  achievementsEl.innerHTML = '';
-  achievementList.forEach((item) => {
-    const li = document.createElement('li');
-    li.className = unlocked.includes(item.id) ? 'unlocked' : '';
-    li.textContent = `${unlocked.includes(item.id) ? 'Открыто' : 'Скрыто'}: ${item.title}`;
-    achievementsEl.appendChild(li);
-  });
-}
-
-function renderCareerStats() {
-  const s = readStats();
-  careerStatsEl.textContent = `Партий: ${s.games} • Лучшая длина: ${s.bestLength} • Всего еды: ${s.totalFood}`;
-}
-
-function saveLeader() {
-  if (!score) return;
-  const leaders = readLeaders();
-  leaders.push({ score, mode: `${modes[modeSelect.value].label}/${difficulties[difficultySelect.value].label}`, date: new Date().toLocaleDateString('ru-RU') });
-  writeJson(keys.leaders, sortLeaders(leaders));
-  renderLeaderboard();
-}
-
-function updateCareer(reason = lastDeathReason) {
-  const s = readStats();
-  s.games += 1;
-  s.totalTime += gameTime();
-  s.totalFood += eaten;
-  s.bestLength = Math.max(s.bestLength, snake.length);
-  s.deaths[reason] = (s.deaths[reason] || 0) + 1;
-  s.favoriteModes[modeSelect.value] = (s.favoriteModes[modeSelect.value] || 0) + 1;
-  writeJson(keys.stats, s);
-  renderCareerStats();
-}
-
-function unlockAchievements() {
-  const unlocked = new Set(readAchievements());
-  const snapshot = { eaten, time: gameTime(), food: foodCounters, maxCombo, mode: difficultySelect.value, score };
-  achievementList.forEach((item) => { if (item.check(snapshot)) unlocked.add(item.id); });
-  writeJson(keys.achievements, [...unlocked]);
-  renderAchievements();
-}
-
-function selectedObstacles() {
-  if (mapSelect.value === 'custom') return readJson(keys.customMap, []).map(([x, y]) => ({ x, y }));
-  if (modeSelect.value === 'challenge' && mapSelect.value === 'none') return mapPresets.cross.obstacles.map(([x, y]) => ({ x, y }));
-  return (mapPresets[mapSelect.value]?.obstacles || []).map(([x, y]) => ({ x, y }));
-}
-
-function reset() {
-  const difficulty = difficulties[difficultySelect.value];
-  snake = [{ x: 8, y: 10 }, { x: 7, y: 10 }, { x: 6, y: 10 }];
-  obstacles = presetObstacles();
-  particles = [];
-  dir = { x: 1, y: 0 };
-  nextDir = { ...dir };
-  score = 0;
-  speed = difficulty.speed;
-  shield = difficultySelect.value === 'insane' ? 0 : difficulty.lives;
-  eaten = 0; combo = 1; maxCombo = 1; doubleNext = false; ghostUntil = 0; frozenUntil = 0;
-  foodCounters = Object.fromEntries(Object.keys(foodTypes).map((k) => [k, 0]));
-  elapsedBeforePause = 0;
-  achievedNewBest = false;
-  lastDeathReason = 'столкновение';
-  doubleNext = false;
-  startTime = Date.now();
-  spawnFood();
-  updateHud();
-}
-
-function currentLevel() {
-  return Math.max(1, Math.floor(score / 50) + 1);
-}
-
-function formatTime(ms) {
-  const totalSeconds = Math.floor(ms / 1000);
-  const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
-  const seconds = String(totalSeconds % 60).padStart(2, '0');
-  return `${minutes}:${seconds}`;
-}
-
-function gameTime() {
-  if (paused) return elapsedBeforePause;
-  return elapsedBeforePause + Date.now() - startTime;
-}
-
-function updateHud() {
-  scoreEl.textContent = score;
-  bestEl.textContent = getBest();
-  levelEl.textContent = currentLevel();
-  statsEl.textContent = `Время: ${formatTime(gameTime())} • Длина: ${snake?.length || 3} • Съедено: ${eaten || 0} • Щит: ${shield > 0 ? 'да' : 'нет'}`;
-}
-
-function presetObstacles() {
-  return (mapPresets[mapSelect.value] || []).map(([x, y]) => ({ x, y }));
-}
-
-function randomCell() {
-  return {
-    x: Math.floor(Math.random() * grid),
-    y: Math.floor(Math.random() * grid)
+function options(id, values) {
+  for (const [key, v] of Object.entries(values))
+    $(id).add(new Option(v.label || v, key));
+  $(id).value = user[id];
+  if (!$(id).value) user[id] = $(id).value = $(id).options[0].value;
+  $(id).onchange = () => {
+    user[id] = $(id).value;
+    save();
+    if (id === "theme") document.body.dataset.theme = user.theme;
+    else preview();
   };
 }
-
-function isOccupied(point) {
-  return snake.some((s) => s.x === point.x && s.y === point.y) || obstacles.some((o) => o.x === point.x && o.y === point.y);
+options("mode", modes);
+options("difficulty", difficulties);
+options("map", { ...mapPresets, custom: "Своя карта" });
+options(
+  "theme",
+  Object.fromEntries(
+    ["Cyberpunk", "Matrix", "Synthwave", "Space"].map((t) => [t, t]),
+  ),
+);
+document.body.dataset.theme = user.theme;
+function tab(id) {
+  for (const b of document.querySelectorAll("[data-tab]")) {
+    $(b.dataset.tab).hidden = b.dataset.tab !== id;
+    b.classList.toggle("active", b.dataset.tab === id);
+  }
+  message("");
+  refresh();
 }
-
-function pickFoodType() {
-  if (modeSelect.value === 'classic') return 'normal';
-  const roll = Math.random();
-  if (roll < 0.58) return 'normal';
-  if (roll < 0.72) return 'golden';
-  if (roll < 0.84) return 'slow';
-  if (roll < 0.90) return 'shield';
-  if (roll < 0.96) return 'poison';
-  if (roll < 0.985) return 'teleport';
-  return 'double';
+for (const b of document.querySelectorAll("[data-tab]"))
+  b.onclick = () => tab(b.dataset.tab);
+function refresh() {
+  Profile.period();
+  const level = Math.floor(user.xp / 100) + 1;
+  const rank = ["Bronze", "Silver", "Gold", "Diamond", "Neon Legend"][
+    Math.min(4, Math.floor((level - 1) / 5))
+  ];
+  text("rank", rank + " • LV " + level + "　◈ " + user.coins);
+  text("sound", user.muted ? "🔇" : "🔊");
+  text(
+    "missions",
+    (user.daily ? "✓" : "○") +
+      " Сегодня · " +
+      SnakeCore.missionForDate().text +
+      " (+25 ◈)\n" +
+      (user.weekly >= 50 ? "✓" : "○") +
+      " Неделя · Импульсы " +
+      user.weekly +
+      "/50 (+100 ◈)",
+  );
+  text(
+    "career",
+    user.xp +
+      " XP • " +
+      user.games +
+      " партий • " +
+      formatTime(user.time) +
+      "\nИмпульсов " +
+      user.eaten +
+      " • Макс. длина " +
+      user.length +
+      "\n" +
+      user.badges.join("  /  "),
+  );
+  text(
+    "leaders",
+    user.leaders
+      .map((l, i) =>
+        [i + 1, modes[l.mode]?.label || "Arcade", l.score].join("　"),
+      )
+      .join("\n") || "Сыграй первую партию",
+  );
+  $("chart").replaceChildren(
+    ...user.history.map((v) => {
+      const bar = document.createElement("i");
+      bar.style.height =
+        Math.max(3, (100 * v) / Math.max(1, ...user.history)) + "%";
+      bar.title = v;
+      return bar;
+    }),
+  );
+  $("items").replaceChildren();
+  for (const [field, title, items] of [
+    ["skin", "Скины", Object.keys(skins)],
+    ["effect", "Эффекты", ["Искры", "Кольца", "Квадраты"]],
+  ]) {
+    const h = document.createElement("h3");
+    h.textContent = title;
+    $("items").append(h);
+    for (const item of items) {
+      const b = document.createElement("button");
+      const owned = user.owned.includes(item);
+      b.textContent =
+        item + (user[field] === item ? " ✓" : owned ? "" : " · 25 ◈");
+      b.style.color = skins[item] || "white";
+      b.onclick = () => {
+        if (!owned) {
+          if (user.coins < 25) return message("Нужно 25 монет");
+          user.coins -= 25;
+          user.owned.push(item);
+        }
+        user[field] = item;
+        save();
+        refresh();
+        message("");
+      };
+      $("items").append(b);
+    }
+  }
 }
-
-function spawnFood() {
-  const type = pickFoodType();
-  let attempts = 0;
-  do { food = { ...randomCell(), type, born: Date.now() }; attempts += 1; } while (isOccupied(food) && attempts < 120);
+for (const f of Object.values(foodTypes)) {
+  const row = document.createElement("div");
+  row.textContent = "● " + f.label;
+  row.style.color = f.color;
+  $("legend").append(row);
 }
-
-function maybeAddObstacle() {
-  if (modeSelect.value === 'classic' || modeSelect.value === 'zen' || Date.now() < frozenUntil) return;
-  const difficulty = difficulties[difficultySelect.value];
-  if (mapSelect.value !== 'dynamic') return;
-  if (!difficulty.maxObstacles || eaten % difficulty.obstacleEvery !== 0 || obstacles.length >= difficulty.maxObstacles) return;
-
-  let obstacle;
-  let attempts = 0;
-  do {
-    obstacle = randomCell();
-    attempts += 1;
-  } while ((isOccupied(obstacle) || manhattan(obstacle, snake[0]) < 4 || (food && obstacle.x === food.x && obstacle.y === food.y)) && attempts < 80);
-
-  if (attempts < 80) obstacles.push(obstacle);
+$("sound").onclick = () => {
+  user.muted = !user.muted;
+  save();
+  refresh();
+  tone(500);
+};
+function overlay(title, hint, button, tag) {
+  $("overlay").hidden = false;
+  text("headline", title);
+  text("hint", hint);
+  text("startBtn", button);
+  text("tag", tag);
 }
-
-function drawCell(x, y, color, glow = color, inset = 3) {
-  const px = x * cell, py = y * cell;
-  ctx.shadowColor = glow; ctx.shadowBlur = 14; ctx.fillStyle = color;
-  ctx.fillRect(px + inset, py + inset, cell - inset * 2, cell - inset * 2);
-  ctx.shadowBlur = 0;
+function lock() {
+  for (const id of [
+    "mode",
+    "difficulty",
+    "map",
+    "edit",
+    "host",
+    "join",
+    "load",
+  ])
+    $(id).disabled = running || busy || (editing && id !== "edit");
+  $("map").disabled ||= ["classic", "campaign"].includes(user.mode);
+  $("pauseBtn").disabled = !running || !!room;
+  $("exit").disabled = !running;
 }
-
-function drawHead(head) {
-  drawCell(head.x, head.y, cssVar('--snake'), cssVar('--accent'));
-  const centerX = head.x * cell + cell / 2;
-  const centerY = head.y * cell + cell / 2;
-  const forwardX = dir.x * 5;
-  const forwardY = dir.y * 5;
-  const sideX = dir.y * 4;
-  const sideY = -dir.x * 4;
-  ctx.fillStyle = '#08101f';
+function preview() {
+  g = Arena.create(user.mode, user.difficulty, user.map, user.custom);
+  seat = 0;
+  trail.length = 0;
+  previous = [];
+  particles = [];
+  overlay(
+    "Neon Snake",
+    modes[user.mode].description,
+    "Начать игру　 →",
+    modes[user.mode].label + " / 02",
+  );
+  lock();
+}
+$("edit").onclick = () => {
+  editing = !editing;
+  if (editing) {
+    user.mode = $("mode").value = "challenge";
+    user.map = $("map").value = "custom";
+  }
+  save();
+  preview();
+  $("overlay").hidden = editing;
+  $("clear").hidden = !editing;
+  text("edit", editing ? "Сохранить карту" : "＋　Редактор карты");
+  message(
+    editing
+      ? "Нажимай на клетки, чтобы ставить или убирать стены. До 100 блоков."
+      : "",
+  );
+};
+$("clear").onclick = () => {
+  user.custom = [];
+  g = Arena.create("challenge", user.difficulty, "custom", []);
+};
+function start() {
+  if (paused) return pause();
+  if (running || busy || editing) return;
+  preview();
+  running = true;
+  elapsed = 0;
+  last = performance.now();
+  $("overlay").hidden = true;
+  tone(420);
+  lock();
+}
+function pause() {
+  if (!running || room) return;
+  paused = !paused;
+  if (paused) overlay("Пауза", "P / Esc", "Продолжить", modes[g.mode].label);
+  else $("overlay").hidden = true;
+  text("pauseBtn", paused ? "▷　Продолжить" : "Ⅱ　Пауза");
+  last = performance.now();
+}
+function end(reason, credit = true) {
+  if (!running) return;
+  const p = g.players[seat];
+  const result = credit ? Profile.finish(g, seat) : { reward: 0 };
+  if (credit && user.publish && p.score)
+    api("score", {
+      key: localStorage.playerId,
+      name: user.name,
+      score: p.score,
+      mode: g.mode,
+    }).catch(() => message("Рейтинг недоступен"));
+  if (room) message(reason);
+  running = false;
+  paused = false;
+  room = null;
+  pending = [];
+  tone(result.record ? 880 : 110);
+  burst(p.body[0], result.record ? "#ffd166" : "#ff5489", 70);
+  overlay(
+    result.record ? "Рекорд!" : "Финиш",
+    reason + " • " + p.score + " очков • +" + result.reward + " ◈",
+    "Играть локально　 →",
+    modes[g.mode].label,
+  );
+  text("pauseBtn", "Ⅱ　Пауза");
+  refresh();
+  lock();
+}
+$("startBtn").onclick = start;
+$("pauseBtn").onclick = pause;
+$("exit").onclick = () => end("Выход", !room);
+document.onvisibilitychange = () => {
+  if (document.hidden && !paused) pause();
+};
+function steer(d, second = false) {
+  if (!running || paused) return;
+  if (room) {
+    if (pending.length < 2) pending.push(d);
+  } else Arena.turn(g.players[second && g.mode === "duo" ? 1 : 0], d);
+}
+document.onkeydown = (e) => {
+  if (
+    ["INPUT", "SELECT"].includes(e.target.tagName) ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey
+  )
+    return;
+  const i = [
+    "ArrowRight",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowUp",
+    "KeyD",
+    "KeyS",
+    "KeyA",
+    "KeyW",
+  ].indexOf(e.code);
+  if (i >= 0) {
+    e.preventDefault();
+    steer(i % 4, i >= 4);
+  }
+  if (["KeyP", "Escape"].includes(e.code) && !e.repeat) pause();
+};
+for (const b of document.querySelectorAll("[data-dir]"))
+  b.onpointerdown = () => steer(+b.dataset.dir);
+let origin;
+canvas.onpointerdown = (e) => {
+  if (editing) {
+    const r = canvas.getBoundingClientRect();
+    const x = Math.floor((20 * (e.clientX - r.left)) / r.width),
+      y = Math.floor((20 * (e.clientY - r.top)) / r.height);
+    if (y === 10 && x >= 3 && x <= 6) return;
+    const i = user.custom.findIndex(([a, b]) => a === x && b === y);
+    if (i >= 0) user.custom.splice(i, 1);
+    else if (user.custom.length < 100) user.custom.push([x, y]);
+    g = Arena.create("challenge", user.difficulty, "custom", user.custom);
+  } else {
+    origin = e;
+    canvas.setPointerCapture(e.pointerId);
+  }
+};
+canvas.onpointerup = (e) => {
+  if (editing || !origin) return;
+  const x = e.clientX - origin.clientX,
+    y = e.clientY - origin.clientY;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 12)
+    steer(Math.abs(x) > Math.abs(y) ? (x > 0 ? 0 : 2) : y > 0 ? 1 : 3);
+  origin = null;
+};
+function burst(c, color, n = 18) {
+  if (reduced) return;
+  for (let i = 0; i < n; i++)
+    particles.push({
+      x: c.x * 30 + 15,
+      y: c.y * 30 + 15,
+      vx: Math.random() * 8 - 4,
+      vy: Math.random() * 8 - 4,
+      color,
+      life: 1,
+    });
+}
+function circle(x, y, r, color, outline = false) {
   ctx.beginPath();
-  ctx.arc(centerX + forwardX + sideX, centerY + forwardY + sideY, 2.3, 0, Math.PI * 2);
-  ctx.arc(centerX + forwardX - sideX, centerY + forwardY - sideY, 2.3, 0, Math.PI * 2);
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  if (outline) ctx.stroke();
+  else ctx.fill();
+}
+function tile(x, y, color, r = 7) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(x * 30 + 2, y * 30 + 2, 26, 26, r);
   ctx.fill();
 }
-
-function drawCircleCell(x, y, color, glow = color, pulse = 0) {
-  const centerX = x * cell + cell / 2, centerY = y * cell + cell / 2;
-  ctx.shadowColor = glow; ctx.shadowBlur = 18; ctx.fillStyle = color;
-  ctx.beginPath(); ctx.arc(centerX, centerY, cell * (0.28 + pulse), 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+const trail = [];
+function rememberStep() {
+  previous = g.players.map((p) => p.body.slice());
+  if (reduced) return;
+  g.players.forEach((p, index) =>
+    trail.unshift({ cell: p.body.at(-1), index, time: g.time }),
+  );
+  trail.length = Math.min(12, trail.length);
 }
-
-function drawParticles() {
-  particles = particles.filter((p) => p.life > 0);
-  particles.forEach((p) => { p.x += p.vx; p.y += p.vy; p.life -= 1; ctx.globalAlpha = Math.max(0, p.life / 18); drawCircleCell(p.x, p.y, p.color, p.color, -0.16); ctx.globalAlpha = 1; });
-}
-
-function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = 'rgba(121, 174, 255, 0.08)';
-  for (let i = 0; i <= grid; i++) {
-    ctx.beginPath();
-    ctx.moveTo(i * cell, 0);
-    ctx.lineTo(i * cell, canvas.height);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i * cell);
-    ctx.lineTo(canvas.width, i * cell);
-    ctx.stroke();
+function draw(now) {
+  ctx.clearRect(0, 0, 600, 600);
+  const t = reduced ? 0 : now / 500;
+  ctx.fillStyle = "#192039";
+  for (let i = 0; i < 600; i += 30) {
+    ctx.fillRect(i, 0, 1, 600);
+    ctx.fillRect(0, i, 600, 1);
   }
-
-  obstacles.forEach((o) => drawCell(o.x, o.y, cssVar('--obstacle'), '#b6c2ff', 5));
-  snake.forEach((s, i) => {
-    if (i === 0) drawHead(s);
-    else drawCell(s.x, s.y, cssVar('--snake-body'), cssVar('--accent'));
-  });
-
-  if (shield > 0 && snake[0]) {
-    ctx.strokeStyle = '#b8f7d4';
-    ctx.shadowColor = '#b8f7d4';
-    ctx.shadowBlur = 10;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(snake[0].x * cell + cell / 2, snake[0].y * cell + cell / 2, cell * 0.55, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
-
-  const meta = foodTypes[food.type];
-  drawCircleCell(food.x, food.y, meta.color, meta.glow, Math.sin(Date.now() / 160) * 0.05);
-  drawParticles();
-}
-
-function tick() {
-  if (!playing || paused) return;
-  if (modeSelect.value === 'time' && gameTime() >= timeLimit) return gameOver('истекло время');
-  const meta = foodTypes[food.type];
-  if (meta.ttl && Date.now() - food.born > meta.ttl) spawnFood();
-  dir = nextDir;
-  const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
-  const hitWall = head.x < 0 || head.y < 0 || head.x >= grid || head.y >= grid;
-  const hitTail = snake.some((s) => s.x === head.x && s.y === head.y);
-  const hitObstacle = obstacles.some((o) => o.x === head.x && o.y === head.y);
-  const crashed = hitWall || hitTail || hitObstacle;
-
-  if (crashed) {
-    lastDeathReason = hitWall ? 'стена' : hitTail ? 'хвост' : 'препятствие';
-    if (shield > 0) {
-      shield -= 1;
-      flash('#b8f7d4');
-      playTone(220, 0.16, 'sawtooth');
-      nextDir = { x: -dir.x, y: -dir.y };
-      dir = nextDir;
-      updateHud();
-      return;
+  if (!running && !editing && !g.over) {
+    for (let i = 0; i < 50; i++) {
+      const x = (i * 83 + t * 12) % 600,
+        y = 30 + ((i * 137) % 540);
+      circle(x, y, 1.5, i % 2 ? "#9760ff" : "#46ffdc");
     }
-    gameOver(lastDeathReason);
-    return;
+    for (let i = 0; i < 23; i++) {
+      const x = 18 - i * 0.78;
+      ctx.globalAlpha = 1 - i / 27;
+      tile(x, 3 + 1.4 * Math.sin(x * 0.52 + t), skins[user.skin], 11);
+      tile(19 - x, 16 + 1.4 * Math.sin(x * 0.52 + t), "#ae85ff", 11);
+    }
+    ctx.globalAlpha = 1;
   }
-  snake.unshift(head);
-  if (head.x === food.x && head.y === food.y) consumeFood(food.type); else snake.pop();
-  updateHud(); draw();
+  for (const w of g.walls) tile(w.x, w.y, w.dx ? "#e98b59" : "#57648a", 4);
+  if (!editing) {
+    for (const c of g.gates)
+      circle(
+        c.x * 30 + 15,
+        c.y * 30 + 15,
+        11 + Math.sin(t * 4),
+        "#ae85ff",
+        true,
+      );
+    for (const f of g.food) {
+      ctx.shadowBlur = 22;
+      ctx.shadowColor = foodTypes[f.type].color;
+      circle(
+        f.x * 30 + 15,
+        f.y * 30 + 15,
+        9 + Math.sin(t * 5),
+        ctx.shadowColor,
+      );
+      ctx.shadowBlur = 0;
+    }
+  }
+  if (running)
+    for (const { cell, index, time } of trail) {
+      const age = g.time - time;
+      if (age < 0 || age > 600) continue;
+      ctx.globalAlpha = 0.32 * (1 - age / 600);
+      ctx.shadowColor = index
+        ? "#ff75b1"
+        : g.players.length > 1
+          ? skins.Mint
+          : skins[user.skin];
+      ctx.shadowBlur = 18;
+      circle(
+        cell.x * 30 + 15,
+        cell.y * 30 + 15,
+        11 * (1 - age / 600),
+        ctx.shadowColor,
+      );
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
+    }
+  g.players.forEach((p, j) => {
+    const color = j
+      ? "#ff75b1"
+      : g.players.length > 1
+        ? skins.Mint
+        : skins[user.skin];
+    const fraction =
+      running && !reduced
+        ? Math.min(
+            1,
+            (room ? Math.max(0, now - room.frame) : elapsed) / Arena.delay(g),
+          )
+        : 1;
+    for (let i = p.body.length - 1; i >= 0; i--) {
+      const c = p.body[i],
+        o = previous[j]?.[i] || c;
+      const k = Math.abs(o.x - c.x) + Math.abs(o.y - c.y) > 1 ? 1 : fraction;
+      const x = o.x + (c.x - o.x) * k,
+        y = o.y + (c.y - o.y) * k;
+      ctx.globalAlpha =
+        (p.ghost > g.time ? 0.45 : 1) * (1 - (0.65 * i) / p.body.length);
+      ctx.shadowBlur = 14;
+      ctx.shadowColor = color;
+      tile(x, y, color, 10);
+      ctx.shadowBlur = 0;
+      if (!i) {
+        for (const d of [-1, 1])
+          circle(
+            x * 30 + 15 + (p.dir % 2 ? d * 5 : p.dir === 0 ? 5 : -5),
+            y * 30 + 15 + (p.dir % 2 ? (p.dir === 1 ? 5 : -5) : d * 5),
+            2.6,
+            "#08101b",
+          );
+        if (p.shield) circle(x * 30 + 15, y * 30 + 15, 17, "white", true);
+      }
+    }
+    ctx.globalAlpha = 1;
+  });
+  for (const p of particles) {
+    ctx.globalAlpha = p.life;
+    if (user.effect === "Квадраты") {
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, 6, 6);
+    } else
+      circle(
+        p.x,
+        p.y,
+        user.effect === "Кольца" ? 9 : 3,
+        p.color,
+        user.effect === "Кольца",
+      );
+    p.life -= 0.025;
+    p.x += p.vx;
+    p.y += p.vy;
+  }
+  particles = particles.filter((p) => p.life > 0);
+  ctx.globalAlpha = 1;
+  const p = g.players[seat];
+  text("score", g.players.map((p) => p.score).join(" : "));
+  text("best", user.best);
+  text("clock", formatTime(g.mode === "time" ? 60999 - g.time : g.time));
+  text(
+    "status",
+    [
+      room
+        ? "Ты P" + (seat + 1)
+        : g.mode === "campaign"
+          ? "Этап " + g.level + "/3"
+          : modes[g.mode].label,
+      p.combo > 1 && g.time - p.last < 3000 ? "×" + p.combo : "",
+      g.rush > g.time ? "Лихорадка ×2" : "",
+      p.double ? "×2" : "",
+      p.magnet > g.time ? "Магнит" : "",
+      p.ghost > g.time ? "Призрак" : "",
+      g.freeze > g.time ? "Лёд" : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
 }
-
-function consumeFood(type) {
-  const meta = foodTypes[type];
-  eaten += 1;
-  score = Math.max(0, score + meta.score * (doubleNext ? 2 : 1));
-  doubleNext = false;
-
-  if (type === 'slow') speed += 16;
-  if (type === 'shield') shield = Math.min(1, shield + 1);
-  if (type === 'poison') snake.pop();
-  if (type === 'teleport') snake[0] = safeCell();
-  if (type === 'double') doubleNext = true;
-
-  speed = Math.max(difficulties[difficultySelect.value].minSpeed, speed - difficulties[difficultySelect.value].speedStep);
-  if (score > getBest()) { achievedNewBest = true; setBest(score); }
-  burst(food.x, food.y, meta.color); playTone(type === 'poison' ? 120 : 520 + Math.min(score, 300), 0.09, type === 'golden' ? 'triangle' : 'sine'); maybeAddObstacle(); spawnFood(); restartLoop(); unlockAchievements(); updateMission();
+function frame(now) {
+  if (running && !paused && !room) {
+    elapsed += Math.max(0, now - last);
+    while (elapsed >= Arena.delay(g) && running) {
+      const dt = Arena.delay(g);
+      elapsed -= dt;
+      rememberStep();
+      Arena.tick(g, dt);
+      for (const p of g.players)
+        if (p.last === g.time) {
+          tone(660);
+          burst(p.body[0], skins[user.skin]);
+        }
+      if (g.over) end(g.over);
+    }
+  }
+  last = now;
+  draw(now);
+  requestAnimationFrame(frame);
 }
-
-function safeCell() {
-  let point;
-  let attempts = 0;
-  do {
-    point = randomCell();
-    attempts += 1;
-  } while (isOccupied(point) && attempts < 100);
-  return point;
+function secret() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(24)), (v) =>
+    v.toString(16).padStart(2, "0"),
+  ).join("");
 }
-
-function burst(x, y, color) {
-  for (let i = 0; i < 12; i++) {
-    particles.push({
-      x,
-      y,
-      vx: (Math.random() - 0.5) * 0.18,
-      vy: (Math.random() - 0.5) * 0.18,
-      life: 18,
-      color
+localStorage.playerId ||= secret();
+localStorage.cloudKey ||= secret();
+$("key").value = localStorage.cloudKey;
+$("name").value = user.name;
+$("name").onchange = () => {
+  user.name = $("name").value.trim() || "Pilot";
+  save();
+};
+$("publish").checked = !!user.publish;
+$("publish").onchange = () => {
+  user.publish = $("publish").checked;
+  save();
+};
+async function api(route, body = {}) {
+  const response = await fetch("api/" + route, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw Error();
+  return response.json();
+}
+function action(id, fn) {
+  $(id).onclick = async () => {
+    if (busy) return;
+    busy = true;
+    lock();
+    try {
+      message("");
+      await fn();
+    } catch {
+      message("Проверь сервер, код комнаты или ключ.");
+    } finally {
+      busy = false;
+      lock();
+    }
+  };
+}
+action("top", async () => {
+  const rows = await api("top");
+  text(
+    "scores",
+    rows
+      .map((r, i) => i + 1 + ". " + r.name + " · " + r.mode + " · " + r.score)
+      .join("\n") || "Пока пусто",
+  );
+});
+action("copy", async () => {
+  await navigator.clipboard.writeText($("key").value);
+  message("Ключ скопирован");
+});
+action("save", async () => {
+  const key = $("key").value.trim();
+  await api("save", { key, data: JSON.stringify(user) });
+  localStorage.cloudKey = key;
+  message("Копия сохранена");
+});
+action("load", async () => {
+  const key = $("key").value.trim();
+  const { data } = await api("load", { key });
+  const restored = JSON.parse(data);
+  if (!Profile.valid(restored) || !Object.hasOwn(skins, restored.skin))
+    throw Error();
+  if (confirm("Заменить местный прогресс облачной копией?")) {
+    restored.publish = false;
+    localStorage.neon2 = JSON.stringify(restored);
+    localStorage.cloudKey = key;
+    location.reload();
+  }
+});
+$("export").onclick = () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(
+    new Blob([JSON.stringify(user)], { type: "application/json" }),
+  );
+  link.download = "neon-snake.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+async function poll(session) {
+  if (room !== session) return;
+  try {
+    const state = await api("play", {
+      code: session.code,
+      key: session.key,
+      dir: pending.shift(),
     });
+    if (room !== session) return;
+    if (state.game.players[seat].eaten > g.players[seat].eaten) {
+      tone(660);
+      burst(state.game.players[seat].body[0], seat ? "#ff75b1" : skins.Mint);
+    }
+    if (state.game.time !== g.time) {
+      rememberStep();
+      session.frame = performance.now();
+    }
+    g = state.game;
+    if (state.ready && session.waiting) {
+      session.waiting = false;
+      message("Старт через 2 секунды • Ты P" + (seat + 1));
+      tone(660);
+    }
+    if (g.over) return end(g.over);
+    if (g.time > 0 && !session.started) {
+      session.started = true;
+      message("Идёт матч • Ты P" + (seat + 1));
+    }
+    setTimeout(() => poll(session), 65);
+  } catch {
+    if (room === session) end("Соединение потеряно", false);
   }
-  flash(color);
 }
-
-function flash(color) {
-  canvas.style.boxShadow = `inset 0 0 42px ${color}, 0 0 26px ${color}`;
-  setTimeout(() => {
-    canvas.style.boxShadow = '';
-  }, 130);
-}
-
-function restartLoop() {
-  clearInterval(loop);
-  loop = setInterval(tick, speed);
-}
-
-function startGame() {
-  editorMode = false; stage.classList.remove('editor-hint'); overlay.classList.add('hidden'); overlay.querySelector('h2').textContent = 'Neon Snake'; overlayText.textContent = modes[modeSelect.value].description;
-  playing = true; paused = false; pauseBtn.textContent = 'Пауза'; reset(); draw(); clearInterval(statsLoop); clearInterval(timerLoop); statsLoop = setInterval(updateHud, 500); timerLoop = setInterval(draw, 120); restartLoop(); playTone(440, 0.12, 'triangle');
-}
-
-function gameOver(reason = lastDeathReason) {
-  elapsedBeforePause = gameTime();
-  playing = false;
-  paused = false;
-  clearInterval(loop);
-  clearInterval(statsLoop);
-  saveLeader();
-  saveCareerStats();
-  stage.classList.add('shake');
-  setTimeout(() => stage.classList.remove('shake'), 360);
-  overlay.classList.remove('hidden');
-  overlay.querySelector('h2').textContent = achievedNewBest ? 'Новый рекорд!' : 'Game Over';
-  overlayText.textContent = `Причина: ${reason}. Счёт: ${score}. Время: ${formatTime(elapsedBeforePause)}. Длина: ${snake.length}. Съедено: ${eaten}. Нажми Space или «Начать игру».`;
-  pauseBtn.textContent = 'Пауза';
-  playTone(90, 0.3, 'sawtooth');
-  updateHud();
-}
-
-function setDirection(x, y) {
-  if (!playing || paused) return;
-  if (x === -dir.x && y === -dir.y) return;
-  nextDir = { x, y };
-}
-
-function setDirection(x, y) { if (!playing || paused) return; if (x === -dir.x && y === -dir.y) return; nextDir = { x, y }; }
-function togglePause() { if (!playing) return; paused = !paused; if (paused) elapsedBeforePause += Date.now() - startTime; else startTime = Date.now(); pauseBtn.textContent = paused ? 'Продолжить' : 'Пауза'; playTone(paused ? 260 : 420, 0.08, 'triangle'); updateHud(); }
-function playTone(frequency, duration, type = 'sine') { if (muted) return; audioContext ||= new (window.AudioContext || window.webkitAudioContext)(); const oscillator = audioContext.createOscillator(); const gain = audioContext.createGain(); oscillator.type = type; oscillator.frequency.value = frequency; oscillator.connect(gain); gain.connect(audioContext.destination); gain.gain.setValueAtTime(0.001, audioContext.currentTime); gain.gain.exponentialRampToValueAtTime(0.08, audioContext.currentTime + 0.01); gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + duration); oscillator.start(); oscillator.stop(audioContext.currentTime + duration); }
-function setMuted(value) { muted = value; localStorage.setItem(keys.sound, String(muted)); soundBtn.textContent = muted ? '🔇' : '🔊'; soundBtn.setAttribute('aria-pressed', String(!muted)); }
-function setTheme(theme) { document.body.dataset.theme = theme; localStorage.setItem(keys.theme, theme); if (snake && food) draw(); }
-function persistSelect(select, key) { localStorage.setItem(key, select.value); if (!playing) { reset(); draw(); updateMission(); } }
-
-function updateHud() {
-  scoreEl.textContent = score; bestEl.textContent = getBest(); levelEl.textContent = currentLevel(score);
-  const timeText = modeSelect.value === 'time' ? `${formatTime(Math.max(0, timeLimit - gameTime()))} осталось` : formatTime(gameTime());
-  statsEl.textContent = `Время: ${timeText} • Длина: ${snake?.length || 3} • Съедено: ${eaten || 0} • Щит: ${shield > 0 ? shield : 'нет'} • Комбо: x${combo}`;
-}
-
-function updateMission() {
-  const m = missionForDate();
-  const value = m.metric === 'score' ? score : m.metric === 'eaten' ? eaten : m.metric === 'time' ? gameTime() : m.metric === 'shieldFood' ? foodCounters.shield || 0 : foodCounters.golden || 0;
-  missionEl.textContent = `Миссия дня: ${m.text} — ${Math.min(m.target, value)}/${m.target}`;
-}
-
-function toggleCustomObstacle(event) {
-  if (mapSelect.value !== 'custom' || playing) return;
-  const rect = canvas.getBoundingClientRect();
-  const x = Math.floor((event.clientX - rect.left) / (rect.width / grid));
-  const y = Math.floor((event.clientY - rect.top) / (rect.height / grid));
-  const list = readJson(keys.customMap, []);
-  const index = list.findIndex(([cx, cy]) => cx === x && cy === y);
-  if (index >= 0) list.splice(index, 1); else list.push([x, y]);
-  writeJson(keys.customMap, list); reset(); draw();
-}
-
-function exportSave() {
-  const payload = { best: getBest(), leaders: readLeaders(), stats: readStats(), achievements: readAchievements() };
-  navigator.clipboard?.writeText(JSON.stringify(payload, null, 2));
-  overlayText.textContent = 'Экспорт результатов скопирован в буфер обмена (если браузер разрешил доступ).';
-}
-
-function applyDirectionName(direction) { const map = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }; setDirection(...map[direction]); }
-
-document.addEventListener('keydown', (e) => { const key = e.key.toLowerCase(); if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'w', 'a', 's', 'd', 'p'].includes(key)) e.preventDefault(); if (key === ' ' && !playing) return startGame(); if (key === 'p') return togglePause(); if (key === 'arrowup' || key === 'w') setDirection(0, -1); if (key === 'arrowdown' || key === 's') setDirection(0, 1); if (key === 'arrowleft' || key === 'a') setDirection(-1, 0); if (key === 'arrowright' || key === 'd') setDirection(1, 0); });
-let touchStart = null;
-canvas.addEventListener('pointerdown', (event) => {
-  touchStart = { x: event.clientX, y: event.clientY };
-});
-canvas.addEventListener('pointerup', (event) => {
-  if (!touchStart) return;
-  const dx = event.clientX - touchStart.x;
-  const dy = event.clientY - touchStart.y;
-  touchStart = null;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
-  if (Math.abs(dx) > Math.abs(dy)) setDirection(dx > 0 ? 1 : -1, 0);
-  else setDirection(0, dy > 0 ? 1 : -1);
-});
-
-document.querySelectorAll('.touch-btn').forEach((button) => {
-  button.addEventListener('click', () => applyDirectionName(button.dataset.dir));
-});
-
-pauseBtn.addEventListener('click', togglePause);
-startBtn.addEventListener('click', startGame);
-soundBtn.addEventListener('click', () => setMuted(!muted));
-resetScoresBtn.addEventListener('click', () => {
-  localStorage.removeItem(bestKey);
-  localStorage.removeItem(leadersKey);
-  localStorage.removeItem(careerKey);
-  renderLeaderboard();
-  renderCareerStats();
-  updateHud();
-});
-themeSelect.addEventListener('change', () => setTheme(themeSelect.value));
-mapSelect.addEventListener('change', () => {
-  localStorage.setItem(mapKey, mapSelect.value);
-  if (!playing) {
-    reset();
-    draw();
-  }
-});
-difficultySelect.addEventListener('change', () => {
-  localStorage.setItem(difficultyKey, difficultySelect.value);
-  if (!playing) updateHud();
-});
-
-bestEl.textContent = getBest();
-renderLeaderboard();
-renderCareerStats();
-setMuted(muted);
-difficultySelect.value = localStorage.getItem(difficultyKey) || 'normal';
-mapSelect.value = localStorage.getItem(mapKey) || 'dynamic';
-themeSelect.value = localStorage.getItem(themeKey) || 'mint';
-setTheme(themeSelect.value);
-reset();
-draw();
+for (const id of ["host", "join"])
+  action(id, async () => {
+    const session = await api(id === "host" ? "create" : "join", {
+      code: $("code").value.trim(),
+    });
+    session.frame = performance.now();
+    session.waiting = true;
+    room = session;
+    seat = room.index;
+    running = true;
+    trail.length = 0;
+    previous = [];
+    g = Arena.create("duo");
+    $("code").value = room.code;
+    $("overlay").hidden = true;
+    message(
+      "Комната " +
+        room.code +
+        " • Ты P" +
+        (seat + 1) +
+        (seat ? "" : " • Передай код другу"),
+    );
+    tone(420);
+    poll(room);
+  });
+tab("setup");
+preview();
+requestAnimationFrame(frame);
+if ("serviceWorker" in navigator)
+  navigator.serviceWorker
+    .register("./sw.js")
+    .catch(() => message("Офлайн-кэш недоступен"));
