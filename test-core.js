@@ -23,3 +23,7 @@ assert.strictEqual(
 );
 assert.ok(core.missionForDate(new Date("2026-07-12")).text.length > 0);
 console.log("core tests passed");
+
+assert.deepStrictEqual(core.decodeMap(core.encodeMap([[0,0],[19,19],[15,10]])),[[0,0],[19,19],[15,10]]);
+assert.deepStrictEqual(core.decodeMap('NEON-MAP/1:'),[]);
+for(const raw of ['bad','NEON-MAP/1:20.0','NEON-MAP/1:0.0,0.0','NEON-MAP/1:5.10']) assert.throws(()=>core.decodeMap(raw));
