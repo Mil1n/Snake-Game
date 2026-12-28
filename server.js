@@ -89,6 +89,12 @@ function api(route, x) {
 }
 const assets = {
   "index.html": "text/html",
+  "adventure.html": "text/html",
+  "adventure.css": "text/css",
+  "adventure.mjs": "text/javascript",
+  "adventure-engine.mjs": "text/javascript",
+  "neon-puzzle.mjs": "text/javascript",
+  "neon-replay.mjs": "text/javascript",
   "styles.css": "text/css",
   "manifest.webmanifest": "application/manifest+json",
   "192.png": "image/png",

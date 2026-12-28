@@ -18,6 +18,13 @@ test("scores, private saves and two-seat rooms", async (t) => {
     if (res.ok) return res.json();
   }
   assert.equal((await fetch(url + "/server.js")).status, 404);
+  for (const [file, type] of [["adventure.html","text/html"],["adventure.css","text/css"],["adventure.mjs","text/javascript"],["adventure-engine.mjs","text/javascript"],["neon-puzzle.mjs","text/javascript"],["neon-replay.mjs","text/javascript"]]) {
+    const response = await fetch(url + "/" + file);
+    assert.equal(response.status, 200, file);
+    assert.match(response.headers.get("content-type"), new RegExp("^" + type), file);
+  }
+  assert.equal((await fetch(url + "/test-adventure-engine.mjs")).status, 404);
+
   const key = "a".repeat(48);
   await post("save", { key, data: "sample" });
   await post("load", { key: "b".repeat(48) }, 400);
