@@ -27,3 +27,7 @@ console.log("core tests passed");
 assert.deepStrictEqual(core.decodeMap(core.encodeMap([[0,0],[19,19],[15,10]])),[[0,0],[19,19],[15,10]]);
 assert.deepStrictEqual(core.decodeMap('NEON-MAP/1:'),[]);
 for(const raw of ['bad','NEON-MAP/1:20.0','NEON-MAP/1:0.0,0.0','NEON-MAP/1:5.10']) assert.throws(()=>core.decodeMap(raw));
+
+assert.deepStrictEqual(core.analyseMap([]),{walls:0,free:400,reachable:400,isolated:0});
+assert.equal(core.analyseMap(Array.from({length:20},(_,y)=>[9,y])).isolated,200);
+for(const id of ['maze','rings','islands','blank']) assert.ok(core.analyseMap(core.editorTemplate(id)).walls<=100);
